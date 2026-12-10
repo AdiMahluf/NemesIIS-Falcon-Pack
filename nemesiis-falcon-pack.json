@@ -1,0 +1,99 @@
+{
+  "pack": {
+    "name": "NemesIIS CVE-2026-142748 - CrowdStrike Falcon hardening pack",
+    "version": "1.0.0",
+    "date": "2026-12-10",
+    "author": "Tenroot (tenroot.io)",
+    "source": "INCD THC report 'NemesIIS', TLP:CLEAR, 10/12/2026",
+    "notes": "Compensating control only. Patch .NET Framework (Dec 2026) AND the Windows OS update, then restart."
+  },
+  "ruleGroup": {
+    "name": "NemesIIS CVE-2026-142748 hardening",
+    "platform": "windows",
+    "description": "Hardening per INCD THC report NemesIIS (10/12/2026): block IIS worker (w3wp) spawning shells/LOLBins (fileless web shell via X-Cmd header), block svchost.exe masquerading outside System32 (payload C:\\Users\\Public\\svchost.exe), detect executables run from C:\\Users\\Public, kill connections to payload server 91.92.43.233. Not a replacement for the Dec-2026 .NET + OS patches."
+  },
+  "rules": [
+    {
+      "key": "w3wp-shell",
+      "name": "NemesIIS - IIS worker (w3wp) spawned shell or LOLBin",
+      "description": "w3wp.exe starting a command interpreter, script host or LOLBin - the fileless web-shell stage of NemesIIS (X-Cmd header -> WScript.Shell -> cmd /c powershell -EncodedCommand). Baseline w3wp child processes before using Prevent mode.",
+      "ruletype_id": "1",
+      "pattern_severity": "critical",
+      "disposition": { "Detect": 20, "Prevent": 30 },
+      "field_values": [
+        { "name": "GrandparentImageFilename", "label": "Grandparent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "GrandparentCommandLine", "label": "Grandparent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentImageFilename", "label": "Parent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*\\\\w3wp\\.exe" } ] },
+        { "name": "ParentCommandLine", "label": "Parent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ImageFilename", "label": "Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*\\\\(cmd|powershell|pwsh|powershell_ise|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|wget|wmic|net|net1|whoami|nltest|reg|schtasks|sc|msbuild|installutil|regasm|regsvcs|forfiles|hh)\\.exe" } ] },
+        { "name": "CommandLine", "label": "Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] }
+      ]
+    },
+    {
+      "key": "svchost-masquerade",
+      "name": "NemesIIS - svchost.exe running outside System32 (masquerade)",
+      "description": "Any svchost.exe not located in \\Windows\\System32, SysWOW64 or WinSxS. INCD IOC: payload saved and run as C:\\Users\\Public\\svchost.exe.",
+      "ruletype_id": "1",
+      "pattern_severity": "critical",
+      "disposition": { "Detect": 20, "Prevent": 30 },
+      "field_values": [
+        { "name": "GrandparentImageFilename", "label": "Grandparent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "GrandparentCommandLine", "label": "Grandparent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentImageFilename", "label": "Parent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentCommandLine", "label": "Parent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ImageFilename", "label": "Image Filename", "type": "excludable", "values": [
+          { "label": "include", "value": ".*\\\\svchost\\.exe" },
+          { "label": "exclude", "value": ".*\\\\Windows\\\\(System32|SysWOW64|WinSxS)\\\\svchost\\.exe" }
+        ] },
+        { "name": "CommandLine", "label": "Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] }
+      ]
+    },
+    {
+      "key": "users-public-exe",
+      "name": "NemesIIS - Executable run from C:\\Users\\Public",
+      "description": "Any .exe executed directly from C:\\Users\\Public (INCD IOC payload location). Detect only in both modes.",
+      "ruletype_id": "1",
+      "pattern_severity": "high",
+      "disposition": { "Detect": 20, "Prevent": 20 },
+      "field_values": [
+        { "name": "GrandparentImageFilename", "label": "Grandparent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "GrandparentCommandLine", "label": "Grandparent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentImageFilename", "label": "Parent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentCommandLine", "label": "Parent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ImageFilename", "label": "Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*\\\\Users\\\\Public\\\\[^\\\\]+\\.exe" } ] },
+        { "name": "CommandLine", "label": "Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] }
+      ]
+    },
+    {
+      "key": "payload-server",
+      "name": "NemesIIS - Connection to payload server 91.92.43.233",
+      "description": "Any process connecting to 91.92.43.233 (INCD IOC, payload download server on port 9091).",
+      "ruletype_id": "9",
+      "pattern_severity": "critical",
+      "disposition": { "Detect": 20, "Prevent": 30 },
+      "field_values": [
+        { "name": "GrandparentImageFilename", "label": "Grandparent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "GrandparentCommandLine", "label": "Grandparent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentImageFilename", "label": "Parent Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ParentCommandLine", "label": "Parent Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ImageFilename", "label": "Image Filename", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "CommandLine", "label": "Command Line", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "RemoteIPAddress", "label": "Remote IP Address", "type": "excludable", "values": [ { "label": "include", "value": "91\\.92\\.43\\.233" } ] },
+        { "name": "RemotePort", "label": "Remote TCP/UDP Port", "type": "excludable", "values": [ { "label": "include", "value": ".*" } ] },
+        { "name": "ConnectionType", "label": "Connection Type", "type": "set", "values": [ { "label": "TCP", "value": "TCP" }, { "label": "UDP", "value": "UDP" } ] }
+      ]
+    }
+  ],
+  "iocs": [
+    {
+      "type": "ipv4",
+      "value": "91.92.43.233",
+      "action": "detect",
+      "severity": "high",
+      "platforms": [ "windows", "mac", "linux" ],
+      "description": "INCD THC NemesIIS (CVE-2026-142748) report 10/12/2026 - payload download server, hxxp://91.92.43[.]233:9091/download/svchost.exe",
+      "tags": [ "NemesIIS", "CVE-2026-142748", "INCD" ],
+      "source": "INCD THC report"
+    }
+  ]
+}
