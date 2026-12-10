@@ -1,11 +1,11 @@
 {
   "pack": {
     "name": "NemesIIS CVE-2026-142748 - CrowdStrike Falcon hardening pack",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "date": "2026-12-10",
     "author": "Tenroot (tenroot.io)",
     "source": "INCD THC report 'NemesIIS', TLP:CLEAR, 10/12/2026",
-    "notes": "Compensating control only. Patch .NET Framework (Dec 2026) AND the Windows OS update, then restart."
+    "notes": "Compensating control only. Install the Dec 8 2026 .NET Framework update AND the Dec 10 2026 Windows out-of-band update (CVE-2026-105519), restart, then rotate ASP.NET machineKeys."
   },
   "ruleGroup": {
     "name": "NemesIIS CVE-2026-142748 hardening",

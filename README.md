@@ -3,7 +3,8 @@
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207%2B-5391FE)
 ![CrowdStrike Falcon](https://img.shields.io/badge/CrowdStrike-Falcon-E01F3D)
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 ![TLP](https://img.shields.io/badge/source-TLP%3ACLEAR-lightgrey)
 
 Custom IOA rules, an IOC and an optional Next-Gen SIEM alert that stop the **NemesIIS** post-exploitation
@@ -12,9 +13,13 @@ chain on Windows IIS servers, deployed to your own Falcon tenant with one PowerS
 Based on the Israel National Cyber Directorate (INCD) THC report *"NemesIIS"* (TLP:CLEAR, 10/12/2026).
 
 > [!IMPORTANT]
-> This is a **compensating control**, not a fix. The only fix is the **December 2026 .NET Framework update
-> AND the December 2026 Windows cumulative update**, followed by a restart. Use this pack to reduce risk until
-> every IIS server is patched.
+> This is a **compensating control**, not a fix. The fix is **two separate updates plus a restart**: the
+> December 8, 2026 **.NET Framework** update (NemesIIS) **and** the December 10, 2026 **Windows out-of-band
+> update** (CVE-2026-105519, which also contains the December 8 Windows fixes). See [Patching](#what-falcon-cannot-fix).
+
+> [!WARNING]
+> As of 10 December 2026, NemesIIS, CVE-2026-105519 and IIS2Bleed are all reported as exploited in the wild,
+> including theft of ASP.NET machine keys. A key stolen before you patch still works after you patch.
 
 ---
 
@@ -48,7 +53,19 @@ reached through IIS. The request path is longer than 259 characters and contains
 injected through `#ExternalSource` using Unicode quotes and line separators.
 
 Affected: any IIS server with ASP.NET 4.x, including **WSUS (vulnerable by default)**, Exchange, SharePoint
-and Sitecore.
+and Sitecore. An IIS server **without** the ASP.NET feature is not reachable through this flaw.
+
+### Related flaws patched the same week
+
+| CVE | Name | Component | Fixed by | What this pack does about it |
+|-----|------|-----------|----------|------------------------------|
+| CVE-2026-142748 | NemesIIS | .NET Framework (ASP.NET) | Dec 8 .NET Framework update | Blocks the post-exploitation chain |
+| CVE-2026-105519 | – | IIS (access-restriction bypass, CVSS 8.1, CISA KEV) | Dec 10 Windows out-of-band update | Nothing direct: the bypass starts no process. Rule 1 still blocks a follow-on web shell |
+| CVE-2026-145705 | IIS2Bleed | HTTP.sys (out-of-bounds read, leaks `web.config` / machineKey) | Dec 8 Windows update (included in the Dec 10 OOB) | Nothing direct. See the HTTP/2 workaround below |
+
+CVE-2026-105519 is only exploitable when an application uses **ASP.NET Forms authentication with
+configuration-based access restrictions**. RD Web Access (`/RDWeb`) uses Forms authentication by default, so
+treat RD Web Access / RD Gateway servers as exposed.
 
 Attack chain observed by INCD:
 
@@ -108,8 +125,8 @@ Rule 1 covers: `cmd`, `powershell`, `pwsh`, `powershell_ise`, `wscript`, `cscrip
 ## Quick start
 
 ```powershell
-git clone https://github.com/<your-org>/<this-repo>.git
-cd <this-repo>
+git clone https://github.com/AdiMahluf/NemesIIS-Falcon-Pack.git
+cd NemesIIS-Falcon-Pack
 
 $id = '<API client ID>'
 
@@ -163,7 +180,7 @@ duplicates. Run it again to change mode or attach more policies.
 2. Deploy in **Detect** mode to a pilot policy, then to all Windows policies.
 3. Watch *Endpoint detections* for alerts named `NemesIIS - …` for **3–7 days**.
 4. Re-run with **`-Mode Prevent`**.
-5. **Patch** .NET Framework and Windows, and restart. Keep the rules as defence in depth.
+5. **Patch** .NET Framework and Windows (out-of-band update), restart, then rotate machineKeys. Keep the rules as defence in depth.
 
 ## Baseline queries (run before Prevent mode)
 
@@ -286,16 +303,51 @@ To stop blocking without removing anything, re-run with `-Mode Detect`. Delete t
 
 ## What Falcon cannot fix
 
-1. **Patch both layers, then restart:** December 2026 .NET Framework update **and** the Windows cumulative update
-   (KB5134635 Server 2025, KB5133464 Server 2022, KB5134640 Server 2019; these also fix the related HTTP.sys
-   flaw IIS2Bleed, CVE-2026-145705). WSUS servers first.
-2. **Find exposed hosts:** Falcon *Exposure management > Vulnerabilities*, filter `CVE-2026-142748`. Locally:
-   `Get-WindowsFeature Web-Asp-Net45` (Server) or `Get-WindowsOptionalFeature -Online -FeatureName IIS-ASPNET45` (client).
-3. **Rotate ASP.NET machineKeys** on any server you suspect was compromised.
-4. **WAF / IPS:** block request paths over 259 characters containing `/.../`, and Unicode quotes
-   (`%E2%80%9C`, `%E2%80%9D`, `%EF%BC%82`) combined with line separators (`%E2%80%A8`, `%E2%80%A9`, `%C2%85`).
-   The INCD report includes a Snort rule and a Splunk query.
-5. **Ship IIS logs to your SIEM:** Falcon does not see request URLs.
+### 1. Patch: two updates, then restart
+
+**a. Windows out-of-band update (December 10, 2026).** Fixes CVE-2026-105519 and includes the December 8
+Windows fixes (IIS2Bleed), so it replaces the December 8 cumulative update.
+
+| OS | Update |
+|----|--------|
+| Windows Server 2025 | KB5143580 |
+| Windows Server 2022 | KB5143584 |
+| Windows Server 2019 | KB5143582 |
+| Windows Server 2016 | KB5143581 |
+| Windows 11 24H2 / 25H2 / 26H2 | KB5143579 |
+| Windows 11 26H1 | KB5143578 |
+
+**b. .NET Framework security update (December 8, 2026).** Fixes NemesIIS. The package depends on the OS and
+.NET version; Windows Update / WSUS picks the right one. Examples: KB5137284 / KB5137287 (Server 2022),
+KB5137289 / KB5137290 (Server 2019), KB5137282 (Server 2025, Windows 11 24H2/25H2).
+
+The two are separate: installing only one leaves the server exposed to the other flaw. Start with WSUS
+servers (vulnerable by default) and internet-facing IIS. Windows Server 2012 / 2012 R2 receive fixes only
+through Extended Security Updates (ESU).
+
+Find exposed hosts in Falcon *Exposure management > Vulnerabilities* (filter `CVE-2026-142748`; Spotlight may
+not list CVE-2026-105519 yet, so track that one by OS build). Check for ASP.NET on a host:
+`Get-WindowsFeature Web-Asp-Net45` (Server) or `Get-WindowsOptionalFeature -Online -FeatureName IIS-ASPNET45` (client).
+
+### 2. Rotate secrets after patching
+
+Rotate every explicit ASP.NET **machineKey** and any password or connection string stored in `web.config` on
+patched IIS servers. Attackers are stealing keys through NemesIIS and IIS2Bleed, and a stolen key keeps
+working after the patch. Users may need to sign in again.
+
+### 3. If you can't patch yet
+
+- Remove internet access to the IIS site, or put it behind a WAF.
+- **IIS2Bleed:** turn off HTTP/2 and HTTP/3 in HTTP.sys: set `EnableHttp2Tls`, `EnableHttp2Cleartext` and
+  `EnableHttp3` to `0` under `HKLM\SYSTEM\CurrentControlSet\Services\HTTP\Parameters`, then reboot. This is
+  machine-wide and breaks anything that needs HTTP/2, such as gRPC.
+- **NemesIIS:** WAF / IPS rules for request paths over 259 characters containing `/.../`, and Unicode quotes
+  (`%E2%80%9C`, `%E2%80%9D`, `%EF%BC%82`) combined with line separators (`%E2%80%A8`, `%E2%80%A9`, `%C2%85`).
+  The INCD report includes a Snort rule and a Splunk query.
+
+### 4. Log IIS requests centrally
+
+Falcon does not see request URLs. Send IIS logs to your SIEM so these patterns can be searched.
 
 ## IOCs
 
@@ -310,9 +362,18 @@ To stop blocking without removing anything, re-run with `-Mode Detect`. Delete t
 ## References
 
 - INCD THC report *"NemesIIS"*, TLP:CLEAR, 10/12/2026
+- [Customer guidance for the out-of-band IIS security update CVE-2026-105519](https://www.microsoft.com/en-us/msrc/blog/2026/12/customer-guidance-for-the-out-of-band-iis-security-update-cve-2026-105519) – Microsoft
+- [CVE-2026-105519](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519) – Microsoft Security Update Guide
+- [iis2bleed (CVE-2026-145705)](https://iis2bleed.com/) – researchers' write-up
 - [NemesIIS and IIS2Bleed: IIS vulnerabilities](https://www.security.com/threat-intelligence/nemesiis-iis2bleed-iis-vulnerabilities) – security.com
 - [MITRE ATT&CK T1190 – Exploit Public-Facing Application](https://attack.mitre.org/techniques/T1190/)
 - [MITRE ATT&CK T1505.003 – Web Shell](https://attack.mitre.org/techniques/T1505/003/)
+
+## Changelog
+
+- **1.1.0 (2026-12-10):** Added CVE-2026-105519 and the December 10 out-of-band Windows updates, IIS2Bleed
+  HTTP/2 workaround, stronger machineKey rotation guidance, real clone URL. No change to the rules or script.
+- **1.0.0 (2026-12-10):** Initial release.
 
 ## Contributing
 
@@ -326,7 +387,7 @@ Please **never** include customer names, hostnames, CIDs, API keys or tenant-spe
 
 ## Disclaimer
 
-Provided **as-is, without warranty of any kind**. Test in a non-production prevention policy before enabling
+Released under the [MIT License](LICENSE). Provided **as-is, without warranty of any kind**. Test in a non-production prevention policy before enabling
 Prevent mode. You are responsible for changes made to your environment.
 
 This project is not affiliated with, endorsed by, or supported by CrowdStrike. CrowdStrike and Falcon are

@@ -71,9 +71,10 @@
 
 .NOTES
     Author : Tenroot (tenroot.io)
-    Version: 1.0.0 (2026-12-10)
+    Version: 1.1.0 (2026-12-10)
     Source : INCD THC report "NemesIIS", TLP:CLEAR, 10/12/2026
-    This is a compensating control. Patch .NET Framework (Dec 2026) AND the Windows OS update, then restart.
+    This is a compensating control. Install the Dec 8 .NET Framework update AND the Dec 10 Windows out-of-band
+    update (CVE-2026-105519), restart, then rotate ASP.NET machineKeys.
     Provided as-is, without warranty. Test in a non-production policy first.
 #>
 [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'ByName')]
@@ -126,7 +127,7 @@ $script:BaseUrl = @{
 }[$Cloud]
 if ($ApiBaseUrl) { $script:BaseUrl = $ApiBaseUrl.TrimEnd('/') }
 $script:Token   = $null
-$script:Comment = 'NemesIIS CVE-2026-142748 hardening pack v1.0.0'
+$script:Comment = 'NemesIIS CVE-2026-142748 hardening pack v1.1.0'
 
 function Write-Step([string]$Message) { Write-Host "[*] $Message" -ForegroundColor Cyan }
 function Write-Ok([string]$Message)   { Write-Host "[+] $Message" -ForegroundColor Green }
@@ -457,6 +458,6 @@ Write-Host "    Rule group : $groupName"
 Write-Host "    Mode       : $Mode"
 Write-Host "    Policies   : $(if ($attachedNames.Count) { $attachedNames -join ', ' } else { '(none)' })"
 Write-Host ''
-Write-Host '    Next: verify in Endpoint security > Custom IOA rule groups, then patch .NET Framework AND Windows, and restart.' -ForegroundColor Yellow
+Write-Host '    Next: verify in Endpoint security > Custom IOA rule groups, then install the .NET update AND the Windows OOB update, restart, rotate machineKeys.' -ForegroundColor Yellow
 
 #endregion
